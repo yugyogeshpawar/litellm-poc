@@ -1,0 +1,47 @@
+name: Sync LiteLLM Models to Terraform
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "*/30 * * * *"
+
+permissions:
+  contents: write
+
+jobs:
+  sync-models:
+    runs-on: ubuntu-latest
+    env:
+      TF_VAR_litellm_api_base: ${{ secrets.LITELLM_API_BASE }}
+      TF_VAR_litellm_api_key: ${{ secrets.LITELLM_API_KEY }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Terraform
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "1.9.8"
+          terraform_wrapper: false
+
+      - name: Initialize Terraform (models)
+        run: terraform -chdir=models init
+
+      - name: Sync new LiteLLM models into terraform.tfvars & state
+        run: python3 scripts/sync_litellm_models.py
+
+      - name: Format Terraform files
+        run: terraform -chdir=models fmt
+
+      - name: Commit and push updated terraform.tfvars
+        run: |
+          if git diff --quiet models/terraform.tfvars; then
+            echo "No changes to models/terraform.tfvars"
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add models/terraform.tfvars
+          git commit -m "chore(models): sync new LiteLLM models into terraform.tfvars"
+          git push
